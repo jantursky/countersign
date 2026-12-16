@@ -87,6 +87,9 @@ jobs:
         run: node scripts/samples.js --check
       - name: Format
         run: bun run format:check
+      # The demo and the code samples import vue-countersign by name, which resolves to dist/.
+      - name: Build the library
+        run: bun run build:lib
       - name: Lint
         run: bun run lint
       - name: Typecheck
@@ -147,6 +150,8 @@ jobs:
           actual=$(node -p "require('vue/package.json').version")
           echo "vue $actual"
           if [ "$EXPECTED" != latest ] && [ "$actual" != "$EXPECTED" ]; then exit 1; fi
+      - name: Build the library
+        run: bun run build:lib
       - name: Typecheck the library
         run: bun run --filter vue-countersign typecheck
       - name: Unit tests
