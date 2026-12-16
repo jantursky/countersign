@@ -8,7 +8,7 @@
     "email": "jan.tursky@gmail.com",
     "url": "https://jantursky.com"
   },
-  "homepage": "https://github.com/jantursky/countersign#readme",
+  "homepage": "https://countersign-langgraph-docs.vercel.app",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/jantursky/countersign.git",

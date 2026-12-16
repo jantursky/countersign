@@ -19,6 +19,7 @@ export default defineConfig({
   },
   navigation: {
     actions: [
+      { href: 'https://countersign-langgraph-demo.vercel.app', label: 'Demo' },
       { href: 'https://pypi.org/project/langgraph-countersign/', label: 'PyPI' },
       { href: 'https://www.npmjs.com/package/vue-countersign', label: 'npm' },
     ],

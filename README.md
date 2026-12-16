@@ -12,6 +12,8 @@ Human-in-the-loop approvals for LangGraph agents. The agent stops before a risky
 [![npm](https://img.shields.io/npm/v/vue-countersign)](https://www.npmjs.com/package/vue-countersign)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+[Docs](https://countersign-langgraph-docs.vercel.app) · [Demo](https://countersign-langgraph-demo.vercel.app) · [PyPI](https://pypi.org/project/langgraph-countersign/) · [npm](https://www.npmjs.com/package/vue-countersign) · [Changelog](CHANGELOG.md)
+
 <p align="center">
   <img src=".github/assets/walkthrough.gif" alt="An agent pauses before a 180 € refund, a reviewer changes it to 120 € and approves, and the agent finishes the reply" width="880">
 </p>

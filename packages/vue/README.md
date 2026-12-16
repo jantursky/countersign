@@ -6,6 +6,8 @@
 
 Vue 3 components for approving what a LangGraph agent wants to do: an approval queue, a card with editable arguments, a diff and an audit trail. The backend is [langgraph-countersign](https://pypi.org/project/langgraph-countersign/).
 
+[Docs](https://countersign-langgraph-docs.vercel.app) · [Demo](https://countersign-langgraph-demo.vercel.app) · [GitHub](https://github.com/jantursky/countersign)
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/jantursky/countersign/main/.github/assets/review-light.png" alt="Approval queue with a refund where the reviewer changed 180 to 120, next to the agent conversation" width="880">
 </p>

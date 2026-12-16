@@ -6,6 +6,8 @@
 
 Human-in-the-loop approvals for LangGraph agents: guard risky tools, let a person edit, approve or reject, keep an audit trail.
 
+[Docs](https://countersign-langgraph-docs.vercel.app) · [Demo](https://countersign-langgraph-demo.vercel.app) · [GitHub](https://github.com/jantursky/countersign)
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/jantursky/countersign/main/.github/assets/walkthrough.gif" alt="An agent pauses before a 180 € refund, a reviewer changes it to 120 € and approves" width="880">
 </p>

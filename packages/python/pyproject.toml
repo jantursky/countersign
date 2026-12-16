@@ -29,6 +29,8 @@ langchain = ["langchain>=1.0,<2"]
 
 [project.urls]
 Homepage = "https://github.com/jantursky/countersign"
+Documentation = "https://countersign-langgraph-docs.vercel.app"
+Demo = "https://countersign-langgraph-demo.vercel.app"
 Repository = "https://github.com/jantursky/countersign"
 Issues = "https://github.com/jantursky/countersign/issues"
 Changelog = "https://github.com/jantursky/countersign/blob/main/CHANGELOG.md"
