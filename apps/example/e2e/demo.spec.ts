@@ -81,8 +81,8 @@ test('the theme toggle switches and is remembered', async ({ page }) => {
 test('links to the repository and the author', async ({ page }) => {
   const links = {
     GitHub: 'https://github.com/jantursky/countersign',
-    'Apptiary.com': 'https://apptiary.com',
-    'JanTursky.com': 'https://jantursky.com',
+    'Apptiary.com': 'https://apptiary.com/?utm_source=countersign-demo&utm_medium=referral&utm_campaign=footer',
+    'JanTursky.com': 'https://jantursky.com/?utm_source=countersign-demo&utm_medium=referral&utm_campaign=footer',
   }
   for (const [name, href] of Object.entries(links)) {
     await expect(page.getByRole('link', { name, exact: true })).toHaveAttribute('href', href)

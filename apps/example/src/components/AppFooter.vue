@@ -2,8 +2,18 @@
   <footer class="footer">
     <span>MIT licensed</span>
     <nav aria-label="Author" class="footer__links">
-      <a href="https://apptiary.com" target="_blank" rel="noopener">Apptiary.com</a>
-      <a href="https://jantursky.com" target="_blank" rel="noopener">JanTursky.com</a>
+      <a
+        href="https://apptiary.com/?utm_source=countersign-demo&utm_medium=referral&utm_campaign=footer"
+        target="_blank"
+        rel="noopener"
+        >Apptiary.com</a
+      >
+      <a
+        href="https://jantursky.com/?utm_source=countersign-demo&utm_medium=referral&utm_campaign=footer"
+        target="_blank"
+        rel="noopener"
+        >JanTursky.com</a
+      >
     </nav>
   </footer>
 </template>
