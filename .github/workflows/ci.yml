@@ -150,8 +150,10 @@ jobs:
           actual=$(node -p "require('vue/package.json').version")
           echo "vue $actual"
           if [ "$EXPECTED" != latest ] && [ "$actual" != "$EXPECTED" ]; then exit 1; fi
+      # Without the size budget: size-limit needs Node 22.
       - name: Build the library
-        run: bun run build:lib
+        working-directory: packages/vue
+        run: bun run vite build
       - name: Typecheck the library
         run: bun run --filter vue-countersign typecheck
       - name: Unit tests
