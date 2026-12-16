@@ -1,3 +1,5 @@
+import { highlight } from './highlight'
+
 import agent from '../server/agent.py?raw'
 import app from '../server/app.py?raw'
 import client from './backend/http.ts?raw'
@@ -17,7 +19,7 @@ function dedent(code: string): string {
 }
 
 export const snippets = [
-  { file: 'server/agent.py', code: wiring(agent) },
-  { file: 'server/app.py', code: wiring(app) },
-  { file: 'Vue', code: `${wiring(client)}\n\n${wiring(pane)}` },
+  { file: 'server/agent.py', html: highlight(wiring(agent), 'python') },
+  { file: 'server/app.py', html: highlight(wiring(app), 'python') },
+  { file: 'Vue', html: `${highlight(wiring(client), 'typescript')}\n\n${highlight(wiring(pane), 'xml')}` },
 ]

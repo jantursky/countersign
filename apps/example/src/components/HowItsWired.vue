@@ -12,7 +12,9 @@ import { snippets } from '../snippets'
       <figure v-for="snippet in snippets" :key="snippet.file">
         <figcaption>{{ snippet.file }}</figcaption>
         <!-- Focusable, so a keyboard can scroll long lines. -->
-        <pre tabindex="0"><code>{{ snippet.code }}</code></pre>
+        <!-- The HTML is this demo's own source code, escaped by highlight.js. -->
+        <!-- eslint-disable-next-line vue/no-v-html -->
+        <pre tabindex="0"><code v-html="snippet.html" /></pre>
       </figure>
     </div>
   </section>
@@ -59,6 +61,26 @@ pre {
 
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+code :deep(:is(.hljs-keyword, .hljs-name, .hljs-selector-tag)) {
+  color: var(--demo-code-keyword);
+}
+
+code :deep(:is(.hljs-string, .hljs-regexp)) {
+  color: var(--demo-code-string);
+}
+
+code :deep(:is(.hljs-number, .hljs-literal, .hljs-attr)) {
+  color: var(--demo-code-number);
+}
+
+code :deep(:is(.hljs-title, .hljs-meta, .hljs-built_in)) {
+  color: var(--demo-code-title);
+}
+
+code :deep(.hljs-comment) {
+  color: var(--cs-text-muted);
 }
 
 @media (min-width: 900px) {

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 
 import { createHttpBackend } from './backend/http'
 import { createMockBackend } from './backend/mock'
+import AppFooter from './components/AppFooter.vue'
 import AppHeader from './components/AppHeader.vue'
 import ApprovalsPane from './components/ApprovalsPane.vue'
 import ConversationPane from './components/ConversationPane.vue'
@@ -41,5 +42,6 @@ async function reset() {
       <ApprovalsPane :key="generation" :client="backend.client" />
     </main>
     <HowItsWired />
+    <AppFooter />
   </div>
 </template>

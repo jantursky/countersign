@@ -78,6 +78,17 @@ test('the theme toggle switches and is remembered', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Light theme' })).toBeVisible()
 })
 
+test('links to the repository and the author', async ({ page }) => {
+  const links = {
+    GitHub: 'https://github.com/jantursky/countersign',
+    'Apptiary.com': 'https://apptiary.com',
+    'JanTursky.com': 'https://jantursky.com',
+  }
+  for (const [name, href] of Object.entries(links)) {
+    await expect(page.getByRole('link', { name, exact: true })).toHaveAttribute('href', href)
+  }
+})
+
 test.describe('with a dark system theme', () => {
   test.use({ colorScheme: 'dark' })
 

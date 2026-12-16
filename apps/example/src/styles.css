@@ -13,6 +13,10 @@
   --cs-on-reject: #f7f7f4;
   --cs-warn: #7a5000;
   --demo-slip: 0 28px 70px rgb(38 37 30 / 0.09), 0 14px 32px rgb(38 37 30 / 0.06);
+  --demo-code-keyword: #5b3fc4;
+  --demo-code-string: #2c6b51;
+  --demo-code-number: #7a5000;
+  --demo-code-title: #9c2f4c;
   --demo-ease: 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -29,6 +33,10 @@
   --cs-reject: #f08a9d;
   --cs-on-reject: #24060c;
   --cs-warn: #ddb064;
+  --demo-code-keyword: #b6a3f7;
+  --demo-code-string: #67b996;
+  --demo-code-number: #ddb064;
+  --demo-code-title: #f08a9d;
   --demo-slip: none;
 }
 
