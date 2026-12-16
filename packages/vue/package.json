@@ -79,7 +79,7 @@
     "ajv": "^8",
     "ajv-formats": "^3",
     "happy-dom": "^21",
-    "json-schema-to-typescript": "^15",
+    "json-schema-to-typescript": "^16",
     "playwright": "^1.66.0",
     "publint": "^0.3.25",
     "size-limit": "^14",
