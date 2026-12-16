@@ -1,0 +1,276 @@
+---
+title: Guard rules
+description: 'Decide which tool calls wait for a person: when, title, editable and expires, with @cs.guard, the create_agent middleware or the explicit API.'
+---
+
+There are three ways to put an approval in front of an action:
+
+| You have                                                                 | Use                                                            |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| Your own `StateGraph` with a `ToolNode`                                  | [`@cs.guard`](#the-decorator)                                  |
+| An agent built with LangChain's `create_agent`                           | [`cs.middleware`](#create_agent-middleware)                    |
+| An action that is not a tool call, or several actions under one decision | [`propose`, `wait`, `execute`](#explicit-propose-wait-execute) |
+
+## The decorator
+
+`@cs.guard` turns a sync or async function into a LangChain tool. All four options are optional. `@cs.guard()` asks every time, with the tool name as the title, nothing editable and no deadline.
+
+```python
+@cs.guard(
+    when=lambda args: args["amount"] > 50,
+    title="Refund {amount} EUR for order {order_id}",
+    editable=["amount"],
+    expires="24h",
+)
+def refund(order_id: str, amount: float) -> str:
+    """Refund money for an order."""
+    return payments.refund(order_id, amount)
+```
+
+A guarded tool only runs as a tool call, inside a LangGraph run with a checkpointer and a `thread_id`. Calling it outside of one raises `CountersignError`.
+
+Arguments are validated before the reviewer sees them and again when the tool runs, so they must mean the same thing both times. A validator that converts units, or a `SecretStr`, is refused with `CountersignError` before anyone is asked. Do such conversions inside the function.
+
+A guarded tool must return a value. If it returns a LangGraph `Command`, the approval ends as `failed`. The function has already run by then and is not run again.
+
+## when
+
+`when` receives the call's arguments as a dict, after validation against the function's signature. Return `True` to ask a person and `False` to let the call through.
+
+```python
+when=lambda args: args["amount"] > 50 or args["currency"] != "EUR"
+```
+
+- If `when` raises, the tool does not run.
+- It is evaluated once per tool call. The outcome is stored, so a resumed run does not evaluate it again for the same call.
+- A call that is let through is recorded too, so a re-run of the node does not repeat it. These records never appear in `cs.list()` or the HTTP API.
+- If the model sends arguments that do not validate, no approval is created. The model gets LangChain's usual validation error.
+
+## title
+
+The line the reviewer reads first. Either a `str.format` template over the arguments, or a callable that receives them.
+
+```python
+title="Refund {amount} EUR for order {order_id}"
+```
+
+```python
+title=lambda args: f"Refund {args['amount']:.2f} EUR for order {args['order_id']}"
+```
+
+The default is the tool name. A template that names an argument the call does not have raises `KeyError`, and the tool does not run.
+
+## editable
+
+The arguments a reviewer may change before approving. Everything else is shown read-only.
+
+```python
+editable=["amount"]
+```
+
+- Names are checked when the tool is defined. A typo raises `ValueError`.
+- An edit to any other field is refused with `InvalidEdit` (HTTP 422).
+- An edited value is validated against the function's signature, including Pydantic constraints. With the signature below, a reviewer cannot set the amount to -1 or to 100000.
+
+```python
+from typing import Annotated
+
+from pydantic import Field
+
+
+@cs.guard(editable=["amount"])
+def refund(order_id: str, amount: Annotated[float, Field(gt=0, le=500)]) -> str:
+    """Refund money for an order."""
+    return payments.refund(order_id, amount)
+```
+
+When a reviewer changed something, the tool result starts with a line that tells the agent what the new values are.
+
+`when` is not evaluated again on edited values. Use constraints on the signature for limits that must hold for reviewers too.
+
+## expires
+
+How long the request stays open: `"30s"`, `"30m"`, `"24h"`, `"7d"` or a `timedelta`. Without it, a request waits forever.
+
+Once the deadline has passed, the approval becomes `expired`. It can no longer be approved, and the agent receives "Not executed. Nobody approved this action before the request expired."
+
+A deadline does not wake the run up by itself. Call `cs.sweep(graph)` periodically to expire overdue approvals and continue their runs. See [Persistence](/guides/persistence#sweep).
+
+## create_agent middleware
+
+For agents built with `langchain.agents.create_agent`. Install the extra:
+
+```bash
+pip install "langgraph-countersign[langchain]"
+```
+
+Keep your tools as they are and pass the same options per tool name. Tools without a policy run unguarded.
+
+```python
+from langchain.agents import create_agent
+from langchain_core.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
+
+from langgraph_countersign import Countersign
+
+cs = Countersign("sqlite:///approvals.db")
+
+
+@tool
+def refund(order_id: str, amount: float) -> str:
+    """Refund money for an order."""
+    return f"Refunded {amount:g} EUR for order {order_id}."
+
+
+@tool
+def lookup(order_id: str) -> str:
+    """Look up an order."""
+    return f"Order {order_id}: 180 EUR, delivered damaged."
+
+
+tools = [refund, lookup]
+
+agent = create_agent(
+    model,  # your chat model
+    tools,
+    checkpointer=InMemorySaver(),
+    middleware=[
+        cs.middleware(
+            tools=tools,
+            policies={
+                "refund": {
+                    "when": lambda args: args["amount"] > 50,
+                    "title": "Refund {amount} EUR for order {order_id}",
+                    "editable": ["amount"],
+                    "expires": "24h",
+                },
+            },
+        )
+    ],
+)
+```
+
+The agent is a compiled graph, so it is what you pass as `graph` to `cs.router`, `cs.resume`, `cs.recover` and `cs.sweep`. `create_agent` already runs every tool call as its own task, so there is no `fan_out` to add.
+
+A policy for a tool name that is not in `tools` raises `ValueError`, as does a misspelled option or editable field. A guarded tool needs a Pydantic argument schema, which `@tool` gives you.
+
+Like the decorator, the middleware validates the arguments first and fills in defaults. `when`, `title` and the reviewer see the result. A call with invalid arguments goes back to the model as an error and nobody is asked about it.
+
+## Explicit propose, wait, execute
+
+For an action that is not a tool call, or for several actions that need one decision. You write three steps:
+
+1. `cs.propose(id, actions, ...)` stores a pending approval. Calling it again with the same id returns the existing one, so it is safe in a node that re-runs.
+2. `cs.wait(id)` pauses the run until the approval is decided, and returns the `Approval`.
+3. `cs.execute(id, handlers)` runs the approved actions in order and records each result. Each handler is called with the approved arguments and an [idempotency key](/guides/persistence#idempotency-keys).
+
+This script runs as it is:
+
+```python title="explicit.py"
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel
+from typing_extensions import TypedDict
+
+from langgraph_countersign import Action, Countersign, Status
+
+cs = Countersign()
+
+
+class Payout(BaseModel):
+    iban: str
+    amount: float
+
+
+# Reviewer edits are validated against this model.
+# Edits to an action kind with no registered model are refused.
+cs.register("payout", Payout)
+
+
+class State(TypedDict, total=False):
+    approval_id: str
+    outcome: str
+
+
+def propose(state: State) -> State:
+    cs.propose(
+        state["approval_id"],
+        [Action("payout", {"iban": "SK3112000000198742637541", "amount": 2400}, editable=("amount",))],
+        title="Pay out invoice 2026-118",
+        context={"supplier": "Acme s.r.o."},
+        thread_id="invoice-118",
+        expires="48h",
+    )
+    return {}
+
+
+def review(state: State) -> State:
+    cs.wait(state["approval_id"])
+    return {}
+
+
+def payout(args: dict, key: str) -> str:
+    # Pass `key` to the payment provider as the idempotency key.
+    return f"paid {args['amount']:g} with key {key}"
+
+
+def execute(state: State) -> State:
+    approval = cs.get(state["approval_id"])
+    if approval.status in (Status.REJECTED, Status.EXPIRED):
+        return {"outcome": f"not paid: {approval.status}"}
+    # Also right when this node re-runs: a finished approval is returned, not paid again.
+    done = cs.execute(approval.id, {"payout": payout})
+    return {"outcome": done.results[0] if done.status is Status.DONE else str(done.error)}
+
+
+builder = StateGraph(State)
+builder.add_node("propose", propose)
+builder.add_node("review", review)
+builder.add_node("execute", execute)
+builder.add_edge(START, "propose")
+builder.add_edge("propose", "review")
+builder.add_edge("review", "execute")
+builder.add_edge("execute", END)
+graph = builder.compile(checkpointer=InMemorySaver())
+
+config = {"configurable": {"thread_id": "invoice-118"}}
+graph.invoke({"approval_id": "payout-invoice-118"}, config)
+
+(pending,) = cs.list(["pending"])
+print(pending.title, pending.actions[0].args)
+
+# Normally a person does this through the router.
+cs.approve(pending.id, version=pending.version, edits={0: {"amount": 2000}}, by="ann")
+cs.resume(graph, "invoice-118")
+
+print(graph.get_state(config).values["outcome"])
+```
+
+```text title="Output"
+Pay out invoice 2026-118 {'iban': 'SK3112000000198742637541', 'amount': 2400}
+paid 2000 with key payout-invoice-118:0
+```
+
+Things to know:
+
+- `thread_id` on the approval is how `resume`, `recover`, `sweep` and the router find the run. Pass the thread the graph runs on.
+- `wait` returns for any decision, including `rejected` and `expired`. Check `status` before calling `execute`. `execute` on an approval that was not approved raises `Conflict`.
+- Raise `Refused` from a handler when the action cannot be performed and a retry will not help. The approval ends as `failed` and the remaining actions are skipped. Any other exception propagates, and calling `execute` again resumes at the first unfinished action.
+- Async handlers go to `await cs.aexecute(id, handlers)`.
+- `cs.revise(id, version=..., actions=[...])` replaces the actions of a pending approval. It gets a new version, so a reviewer who was looking at the old one gets a conflict instead of approving something they did not see.
+
+## Refusing from inside a guarded tool
+
+`Refused` also works in a tool decorated with `@cs.guard`. The approval ends as `failed` and the agent receives the message as an error result.
+
+```python
+from langgraph_countersign import Refused
+
+
+@cs.guard()
+def refund(order_id: str, amount: float) -> str:
+    """Refund money for an order."""
+    if payments.card_expired(order_id):
+        raise Refused("the customer's card has expired")
+    return payments.refund(order_id, amount)
+```

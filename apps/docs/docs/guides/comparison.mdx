@@ -1,0 +1,44 @@
+---
+title: Comparison
+description: 'countersign compared with LangChain HumanInTheLoopMiddleware and with the agent-inbox and agent-chat-ui apps.'
+---
+
+## LangChain HumanInTheLoopMiddleware
+
+LangChain ships a middleware for the same moment: pause before a tool call and let a person decide. It is good at that, and for some projects it is all you need. This page describes it as of `langchain` 1.7.
+
+Both can:
+
+- Pause before selected tool calls, using a LangGraph interrupt and your checkpointer.
+- Decide per call whether to ask, with a `when` predicate.
+- Raise one interrupt per tool call (`interrupt_mode="per_call"` in LangChain; its default is one batched interrupt per model turn).
+- Let the person approve, edit or reject.
+- Show a description of the call.
+
+Where they differ:
+
+|                                | HumanInTheLoopMiddleware                          | countersign                                                      |
+| ------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------- |
+| Where the decision comes from  | The value passed to `Command(resume=...)`         | A decision recorded in the approval store                        |
+| Decision store                 | None. You keep pending and past requests yourself | Memory, SQLite or Postgres                                       |
+| Audit log                      | None                                              | Events with time, reviewer and edits                             |
+| Expiry                         | None                                              | `expires`, with `sweep` to continue the run                      |
+| What an edit may change        | An edit replaces the tool call                    | Only the arguments listed in `editable`, validated on the server |
+| Two reviewers at once          | Up to your application                            | Version check, the second one gets a conflict                    |
+| Idempotency                    | None                                              | Recorded results per call, leases, keys for `execute` handlers   |
+| Answer on the tool's behalf    | Yes, the `respond` decision                       | No                                                               |
+| Works in a custom `StateGraph` | No, it is `create_agent` middleware               | Yes, `@cs.guard` or the explicit API. Also `create_agent`        |
+| HTTP API                       | None                                              | FastAPI router                                                   |
+| UI                             | None                                              | Vue 3 components                                                 |
+
+## Which to use
+
+Use `HumanInTheLoopMiddleware` if the person deciding is the person chatting with the agent, the decision happens in the same session, and you already have a frontend that can render an interrupt and resume the run. It comes with LangChain and adds no dependency. It can also answer a call on the tool's behalf, which countersign does not do.
+
+Use countersign if the person deciding is someone else or comes back later, if you need to know afterwards who approved what, or if reviewers may change some fields but not others.
+
+## agent-inbox and agent-chat-ui
+
+LangChain published two React apps for the reviewer's side, [agent-inbox](https://github.com/langchain-ai/agent-inbox) and [agent-chat-ui](https://github.com/langchain-ai/agent-chat-ui). Both repositories are archived. They are standalone apps that you run next to your product.
+
+`vue-countersign` is a set of components that you put into the admin interface you already have, and it talks to your own backend.

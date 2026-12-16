@@ -1,0 +1,23 @@
+{
+  "reviewer": "Sam (demo reviewer)",
+  "customer": {
+    "name": "Marta Lindqvist",
+    "message": "Hi, the jacket from my order 1042 arrived today and the left sleeve is torn open along the seam. I haven't worn it. Can I get my money back?"
+  },
+  "order": {
+    "id": "1042",
+    "amount": 180,
+    "summary": "Order 1042: field jacket, olive, size M, 180 €. Delivered 14 December, paid with the card ending 4242."
+  },
+  "agent": {
+    "lookup": "I'll look up the order first.",
+    "propose": "The jacket arrived damaged and it cost 180 €. I'll refund the full amount."
+  },
+  "refund": "Refunded {amount} € for order {order_id} to the card ending 4242.",
+  "replies": {
+    "approved": "Hi Marta, I'm sorry about the sleeve. I've refunded {amount} € for order 1042 to your card ending 4242. It should arrive within 3 to 5 working days.",
+    "edited": "Hi Marta, I'm sorry about the sleeve. I had suggested a full refund of {proposed} €, but the colleague who checked it set the refund at {amount} €. That is on its way to your card ending 4242 and should arrive within 3 to 5 working days. If it doesn't seem fair, reply here and we'll look at it again.",
+    "rejected": "Hi Marta, I'm sorry about the sleeve. I can't refund order 1042 right now. A colleague will write to you about the next steps.",
+    "rejectedWithReason": "Hi Marta, I'm sorry about the sleeve. I can't refund order 1042 just yet. The colleague who checked it wrote: “{reason}” Reply here and we'll take it from there."
+  }
+}

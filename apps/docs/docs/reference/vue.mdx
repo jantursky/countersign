@@ -1,0 +1,235 @@
+---
+title: Vue API
+description: 'Props, events, slots, composable, client and types exported by vue-countersign.'
+---
+
+Everything is exported from `vue-countersign`. Styles are in `vue-countersign/style.css`. Peer dependency: `vue` 3.5 or newer.
+
+## ApprovalQueue
+
+Lists approvals, keeps the list up to date over the event stream and sends the reviewer's decisions.
+
+| Prop       | Type              | Default         |                                                                    |
+| ---------- | ----------------- | --------------- | ------------------------------------------------------------------ |
+| `endpoint` | `string`          |                 | URL the router is mounted at, for example `/approvals`.            |
+| `client`   | `ApprovalsClient` |                 | A client to use instead of `endpoint`. One of the two is required. |
+| `status`   | `Status[]`        | `['pending']`   | Statuses to list.                                                  |
+| `labels`   | `Partial<Labels>` | English         | Overrides for UI strings.                                          |
+| `locale`   | `string`          | browser default | Locale for dates.                                                  |
+
+| Event     | Payload              |                                        |
+| --------- | -------------------- | -------------------------------------- |
+| `decided` | `approval: Approval` | A decision was accepted by the server. |
+| `error`   | `error: Error`       | Loading or a decision failed.          |
+
+| Slot      | Props                    |                                                            |
+| --------- | ------------------------ | ---------------------------------------------------------- |
+| `empty`   |                          | Shown when there is nothing to list.                       |
+| `context` | `{ approval: Approval }` | Replaces the rendering of `approval.context` on each card. |
+
+## ApprovalCard
+
+Renders one approval: title, status, deadline, context, every argument of every action, inputs for editable fields, changes against the original arguments and the history. It makes no requests.
+
+| Prop       | Type              | Default         |                                                 |
+| ---------- | ----------------- | --------------- | ----------------------------------------------- |
+| `approval` | `Approval`        | required        | The approval to show.                           |
+| `busy`     | `boolean`         | `false`         | Blocks the controls while a request is running. |
+| `labels`   | `Partial<Labels>` | English         | Overrides for UI strings.                       |
+| `locale`   | `string`          | browser default | Locale for dates.                               |
+
+| Event     | Payload          |                                                                                            |
+| --------- | ---------------- | ------------------------------------------------------------------------------------------ |
+| `approve` | `edits: Edits`   | The reviewer approved. `edits` holds only changed fields and is `{}` when nothing changed. |
+| `reject`  | `reason: string` | The reviewer confirmed a rejection. `reason` may be empty.                                 |
+
+| Slot      | Props                    |                                                       |
+| --------- | ------------------------ | ----------------------------------------------------- |
+| `context` | `{ approval: Approval }` | Replaces the default list of context keys and values. |
+
+The input for an editable field follows the action's JSON Schema: number, integer, checkbox, a select for `enum`, text, or a JSON editor for objects and arrays. Without a schema it follows the type of the current value.
+
+What the reviewer has typed is kept across refreshes, and reset only when `approval.id` or `approval.version` changes.
+
+## ArgumentDiff
+
+Shows the fields that differ between two argument objects, old value and new value.
+
+| Prop       | Type                      | Default  |
+| ---------- | ------------------------- | -------- |
+| `original` | `Record<string, unknown>` | required |
+| `current`  | `Record<string, unknown>` | required |
+| `labels`   | `Partial<Labels>`         | English  |
+
+## AuditTrail
+
+Shows audit events in order, with reviewer, time, edited fields and rejection reason.
+
+| Prop     | Type                    | Default         |
+| -------- | ----------------------- | --------------- |
+| `events` | `readonly AuditEvent[]` | required        |
+| `labels` | `Partial<Labels>`       | English         |
+| `locale` | `string`                | browser default |
+
+## useApprovals
+
+```ts
+function useApprovals(options: {
+  endpoint?: string
+  client?: ApprovalsClient
+  status?: MaybeRefOrGetter<Status[] | undefined>
+  live?: boolean
+}): {
+  approvals: Readonly<Ref<readonly Approval[]>>
+  loading: Readonly<Ref<boolean>>
+  error: Readonly<Ref<Error | null>>
+  refresh(): Promise<void>
+  approve(approval: Approval, edits?: Edits): Promise<Approval>
+  reject(approval: Approval, reason?: string): Promise<Approval>
+}
+```
+
+- Pass `client` or `endpoint`. With neither, it throws.
+- It loads immediately and again when `status` changes. `status: undefined` lists all statuses.
+- `live: true` subscribes to the event stream and refreshes on every change. The subscription ends with the current effect scope.
+- `error` is why the last load failed. A failed decision rejects the promise from `approve` or `reject`. After a 409 the approval is reloaded first. The decision is not retried.
+- `approve` and `reject` send `approval.version`, so pass the object the reviewer was looking at.
+
+## createApprovalsClient
+
+```ts
+function createApprovalsClient(options: {
+  endpoint: string
+  fetch?: typeof fetch
+  headers?: HeadersInit | (() => HeadersInit | Promise<HeadersInit>)
+}): ApprovalsClient
+```
+
+`headers` is sent with every request, including the event stream. A function is called per request.
+
+## ApprovalsClient
+
+The interface the components and the composable use. Implement it yourself to talk to a different backend or to mock one in tests.
+
+```ts
+interface ApprovalsClient {
+  list(query?: { status?: Status[]; limit?: number }): Promise<Approval[]>
+  get(id: string): Promise<Approval>
+  approve(id: string, body: { version: number; edits?: Edits }): Promise<Approval>
+  reject(id: string, body: { version: number; reason?: string }): Promise<Approval>
+  /** Calls `onChange` whenever any approval may have changed. Returns a function that stops the subscription. */
+  subscribe(onChange: () => void): () => void
+}
+```
+
+## CountersignRequestError
+
+Thrown by the client for any response outside 2xx.
+
+```ts
+class CountersignRequestError extends Error {
+  readonly status: number
+  // message is the router's `detail` when it sent one
+}
+```
+
+## Types
+
+`Status`, `Action`, `AuditEvent` and `Approval` are generated from the [protocol's JSON Schema](/reference/http). `Edits` is what an approve request carries.
+
+```ts
+type Status = 'pending' | 'approved' | 'rejected' | 'expired' | 'executing' | 'done' | 'failed'
+
+interface Action {
+  kind: string
+  args: Record<string, unknown>
+  original_args: Record<string, unknown>
+  editable: string[]
+  schema: Record<string, unknown> | null
+}
+
+interface AuditEvent {
+  type:
+    | 'proposed'
+    | 'revised'
+    | 'approved'
+    | 'rejected'
+    | 'expired'
+    | 'execution_started'
+    | 'action_completed'
+    | 'done'
+    | 'failed'
+  at: string
+  by: string | null
+  data: Record<string, unknown>
+}
+
+interface Approval {
+  id: string
+  status: Status
+  version: number
+  title: string
+  actions: Action[]
+  context: Record<string, unknown>
+  thread_id: string | null
+  created_at: string
+  expires_at: string | null
+  decided_at: string | null
+  decided_by: string | null
+  reason: string | null
+  error: string | null
+  events: AuditEvent[]
+}
+
+/** Changed fields per action, keyed by the zero-based action index as a string. */
+type Edits = Record<string, Record<string, unknown>>
+```
+
+## Labels
+
+Every string the components show. All keys can be overridden through `labels`.
+
+| Key                     | Default                                                                    |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `approve`               | Approve                                                                    |
+| `approveWithChanges`    | Approve with changes                                                       |
+| `reject`                | Reject                                                                     |
+| `confirmReject`         | Reject                                                                     |
+| `cancel`                | Cancel                                                                     |
+| `reason`                | Reason for rejecting                                                       |
+| `reasonHint`            | Optional. The agent receives it.                                           |
+| `expires`               | Expires                                                                    |
+| `expired`               | Expired                                                                    |
+| `thread`                | Thread                                                                     |
+| `context`               | Context                                                                    |
+| `changes`               | Changes                                                                    |
+| `original`              | Original                                                                   |
+| `edited`                | Edited                                                                     |
+| `noChanges`             | No changes.                                                                |
+| `history`               | History                                                                    |
+| `by`                    | by                                                                         |
+| `decidedBy`             | Decided by                                                                 |
+| `rejectionReason`       | Reason                                                                     |
+| `executionError`        | Execution failed                                                           |
+| `invalidNumber`         | Enter a number.                                                            |
+| `invalidInteger`        | Enter a whole number.                                                      |
+| `invalidJson`           | Enter valid JSON.                                                          |
+| `loading`               | Loading…                                                                   |
+| `empty`                 | Nothing to review.                                                         |
+| `conflict`              | This approval changed since you opened it. Check it again before deciding. |
+| `statusPending`         | Pending                                                                    |
+| `statusApproved`        | Approved                                                                   |
+| `statusRejected`        | Rejected                                                                   |
+| `statusExpired`         | Expired                                                                    |
+| `statusExecuting`       | Executing                                                                  |
+| `statusDone`            | Done                                                                       |
+| `statusFailed`          | Failed                                                                     |
+| `eventProposed`         | Proposed                                                                   |
+| `eventRevised`          | Revised                                                                    |
+| `eventApproved`         | Approved                                                                   |
+| `eventRejected`         | Rejected                                                                   |
+| `eventExpired`          | Expired                                                                    |
+| `eventExecutionStarted` | Execution started                                                          |
+| `eventActionCompleted`  | Action completed                                                           |
+| `eventDone`             | Done                                                                       |
+| `eventFailed`           | Failed                                                                     |

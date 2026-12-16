@@ -1,0 +1,32 @@
+---
+title: Security
+description: 'What countersign enforces, what your application has to enforce, and how to report a vulnerability.'
+---
+
+## What the library enforces
+
+- **No decision, no execution.** A guarded tool runs only if the store says the call was approved, or if its `when` rule returned `False`. If the rule or the store raises, the tool does not run.
+- **Resume values are not trusted.** `graph.invoke(Command(resume={"type": "approve"}), config)` does not approve anything. After every resume the guard reads the decision from the store, and pauses again if there is none.
+- **Edits are limited.** A reviewer can change only the arguments listed in `editable`. Each edited value is validated on the server against the tool's signature or the registered Pydantic model. The `schema` sent to the browser is for picking form inputs and plays no part in validation.
+- **Decisions are bound to a version.** An approve or reject names the version the reviewer saw. If the approval was revised, decided or expired since, the request fails with 409.
+- **What runs is what was approved.** A digest of the actions is stored with the approval and checked before execution. If the stored actions no longer match it, execution raises `Tampered`. This catches changes to the actions after approval. It is not a defense against someone who can write to your database at will.
+- **The router is closed by default.** `cs.router()` refuses to build without an `authorize` dependency, and that dependency runs on every route, including the event stream.
+- **The reviewer's name comes from the server.** `decided_by` is what `authorize` returned. Request bodies with unknown fields, such as `by`, are refused.
+- **Agent output is rendered as text.** The Vue components do not use `v-html`.
+
+## What your application has to do
+
+- **Decide who may review.** There are no roles and no per-approval access control in v1. Anyone `authorize` admits can see and decide every approval in the store. Check roles, teams or tenants in that dependency. If different groups must not see each other's approvals, give them separate stores.
+- **CSRF.** If `authorize` uses cookies, protect the `POST` routes against cross-site requests.
+- **Encryption at rest.** Arguments, context and results are stored unencrypted. Encrypt the database or the disk if they hold sensitive data. Do not put secrets into tool arguments or `context`: reviewers see both.
+- **Webhook receivers.** Set a `secret` and verify `X-Countersign-Signature` before acting on a webhook. The payload contains the approval's arguments and context.
+- **Idempotency.** Execution is at-least-once across crashes. See [Persistence](/guides/persistence#at-least-once-execution).
+- **Guard every path.** A guard covers the tool it is on. If the model can reach the same effect through another tool, or through a tool without a policy in the middleware, that path is not reviewed.
+
+## What the reviewer sees is untrusted
+
+Titles are built from arguments the model chose, and arguments may contain text from a web page or an email the agent read. The components render all of it as text, but a reviewer can still be lied to by the words. Keep titles factual, put the values that matter into arguments, and treat free-text fields with the same suspicion as the source they came from.
+
+## Reporting a vulnerability
+
+Please do not open a public issue. Use GitHub's [private vulnerability reporting](https://github.com/jantursky/countersign/security/advisories/new). The full policy is in [SECURITY.md](https://github.com/jantursky/countersign/blob/main/SECURITY.md).

@@ -1,0 +1,147 @@
+---
+title: HTTP protocol
+description: 'The routes, request bodies, responses and status codes served by cs.router and consumed by vue-countersign.'
+---
+
+This is the contract between the FastAPI router and the Vue client. The machine-readable version is [`protocol/approval.schema.json`](https://github.com/jantursky/countersign/blob/main/protocol/approval.schema.json), and both test suites validate against it. A backend in another language can implement it and use the same components.
+
+All paths are relative to the prefix the router is mounted at, for example `/approvals`.
+
+## Routes
+
+| Method | Path                                   | Body             | Response                     |
+| ------ | -------------------------------------- | ---------------- | ---------------------------- |
+| `GET`  | `?status=pending&status=done&limit=50` |                  | `ApprovalList`, newest first |
+| `GET`  | `/events`                              |                  | `text/event-stream`          |
+| `GET`  | `/{id}`                                |                  | `Approval`                   |
+| `POST` | `/{id}/approve`                        | `ApproveRequest` | `Approval`                   |
+| `POST` | `/{id}/reject`                         | `RejectRequest`  | `Approval`                   |
+
+`status` can be repeated. Without it, approvals of every status are listed. `limit` defaults to 100 and can be 1 to 500.
+
+## Approval
+
+```json
+{
+  "id": "apr_7f3c0a9e5b1d4c2e8a6f0b3d9e1c5a72",
+  "status": "approved",
+  "version": 2,
+  "title": "Refund 180.0 EUR for order 1042",
+  "actions": [
+    {
+      "kind": "refund",
+      "args": { "order_id": "1042", "amount": 120.0 },
+      "original_args": { "order_id": "1042", "amount": 180.0 },
+      "editable": ["amount"],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "order_id": { "type": "string" },
+          "amount": { "type": "number" }
+        },
+        "required": ["order_id", "amount"]
+      }
+    }
+  ],
+  "context": {},
+  "thread_id": "ticket-1042",
+  "created_at": "2026-12-16T09:12:04.118Z",
+  "expires_at": null,
+  "decided_at": "2026-12-16T09:14:51.502Z",
+  "decided_by": "ann@example.com",
+  "reason": null,
+  "error": null,
+  "events": [
+    { "type": "proposed", "at": "2026-12-16T09:12:04.118Z", "by": null, "data": {} },
+    {
+      "type": "approved",
+      "at": "2026-12-16T09:14:51.502Z",
+      "by": "ann@example.com",
+      "data": { "edits": { "0": { "amount": { "from": 180.0, "to": 120.0 } } } }
+    }
+  ]
+}
+```
+
+| Field        | Type                |                                                                               |
+| ------------ | ------------------- | ----------------------------------------------------------------------------- |
+| `id`         | string              |                                                                               |
+| `status`     | string              | `pending`, `approved`, `rejected`, `expired`, `executing`, `done` or `failed` |
+| `version`    | integer, 1 or more  | Grows with every change. Send it back when deciding.                          |
+| `title`      | string              |                                                                               |
+| `actions`    | array, at least one | See below.                                                                    |
+| `context`    | object              | Shown to the reviewer. Never executed.                                        |
+| `thread_id`  | string or null      | The LangGraph thread waiting for this.                                        |
+| `created_at` | date-time           |                                                                               |
+| `expires_at` | date-time or null   |                                                                               |
+| `decided_at` | date-time or null   |                                                                               |
+| `decided_by` | string or null      | What `authorize` returned.                                                    |
+| `reason`     | string or null      | Why it was rejected.                                                          |
+| `error`      | string or null      | Why execution failed.                                                         |
+| `events`     | array               | The audit trail, oldest first.                                                |
+
+### Action
+
+| Field           | Type           |                                                                                                         |
+| --------------- | -------------- | ------------------------------------------------------------------------------------------------------- |
+| `kind`          | string         | Tool or handler name.                                                                                   |
+| `args`          | object         | Arguments that will run, including reviewer edits.                                                      |
+| `original_args` | object         | Arguments as the agent proposed them.                                                                   |
+| `editable`      | string[]       | Fields of `args` a reviewer may change.                                                                 |
+| `schema`        | object or null | JSON Schema of the arguments, when the server knows it. For choosing form inputs. The server validates. |
+
+### AuditEvent
+
+| Field  | Type           |                                                                                                                               |
+| ------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `type` | string         | `proposed`, `revised`, `approved`, `rejected`, `expired`, `execution_started`, `action_completed`, `done` or `failed`         |
+| `at`   | date-time      |                                                                                                                               |
+| `by`   | string or null | The reviewer, for events a person caused.                                                                                     |
+| `data` | object         | `approved` has `edits` if anything changed. `rejected` has `reason`. `action_completed` and `failed` have `index` and `kind`. |
+
+## ApprovalList
+
+```json
+{ "items": [] }
+```
+
+## ApproveRequest
+
+```json
+{ "version": 1, "edits": { "0": { "amount": 120 } } }
+```
+
+`version` is required: the version of the approval the reviewer saw. `edits` is optional. It maps the zero-based action index, as a string, to the fields that changed. No other keys are allowed in the body.
+
+## RejectRequest
+
+```json
+{ "version": 1, "reason": "Ask for a photo first." }
+```
+
+`version` is required. `reason` is optional, up to 4000 characters. No other keys are allowed in the body.
+
+## Events
+
+`GET /events` responds with `text/event-stream`. Whenever any approval changes it sends
+
+```text
+event: changed
+data: {}
+```
+
+and it sends `: ping` comments as keep-alive. The event carries no data. Clients reload what they show. After a reconnect a client should reload once, because changes made while it was disconnected are not replayed.
+
+## Errors
+
+Errors have the body `{"detail": "..."}`.
+
+| Status | Meaning                                                                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `404`  | Unknown id.                                                                                                                                |
+| `409`  | Already decided, expired, or changed since the reviewer loaded it.                                                                         |
+| `422`  | An edit that is not allowed or does not validate. Also a malformed request, in which case `detail` is FastAPI's list of validation errors. |
+
+Authentication failures are whatever the application's `authorize` dependency raises.
+
+A client that gets `409` should reload the approval and show it again. It must not retry the decision with the new version on its own.

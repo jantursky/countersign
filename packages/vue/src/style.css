@@ -1,0 +1,513 @@
+/*
+ * Colors are --cs-* custom properties. The defaults below have no specificity, so an app
+ * overrides any of them on :root or on a wrapper, and dark applies under `.dark` or
+ * `[data-theme='dark']` on any ancestor.
+ */
+:where(:root) {
+  --cs-bg: #f6f7f9;
+  --cs-surface: #ffffff;
+  --cs-surface-muted: #eef0f3;
+  --cs-border: #dfe3e8;
+  --cs-text: #1b2430;
+  --cs-text-muted: #5b6675;
+  --cs-accent: #2f6499;
+  --cs-approve: #1d7a53;
+  --cs-on-approve: #ffffff;
+  --cs-reject: #b3362c;
+  --cs-on-reject: #ffffff;
+  --cs-warn: #8a5a00;
+  --cs-color-scheme: light;
+}
+
+:where(.dark, [data-theme='dark']) {
+  --cs-bg: #0f1216;
+  --cs-surface: #171c23;
+  --cs-surface-muted: #1f262f;
+  --cs-border: #2d3641;
+  --cs-text: #e7ebf0;
+  --cs-text-muted: #9aa6b5;
+  --cs-accent: #6ea8dc;
+  --cs-approve: #3fb987;
+  --cs-on-approve: #06170f;
+  --cs-reject: #f0857c;
+  --cs-on-reject: #220705;
+  --cs-warn: #e3b25a;
+  --cs-color-scheme: dark;
+}
+
+.cs {
+  --cs-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --cs-focus: 0 0 0 2px var(--cs-surface), 0 0 0 4px var(--cs-accent);
+  --cs-control: 36px;
+  color: var(--cs-text);
+  color-scheme: var(--cs-color-scheme);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cs *,
+.cs *::before,
+.cs *::after {
+  box-sizing: border-box;
+}
+
+@media (pointer: coarse) {
+  .cs {
+    --cs-control: 44px;
+  }
+}
+
+.cs-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.cs :focus-visible {
+  outline: none;
+  box-shadow: var(--cs-focus);
+}
+
+/* Queue */
+
+.cs-queue:focus {
+  outline: none;
+}
+
+.cs-queue__list {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cs-queue__item {
+  display: grid;
+  gap: 8px;
+}
+
+.cs-queue__status {
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--cs-text-muted);
+  text-align: center;
+}
+
+.cs-alert {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--cs-reject);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--cs-surface);
+  color: var(--cs-text);
+}
+
+/* Card */
+
+.cs-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-surface);
+}
+
+.cs-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.cs-card__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.cs-card__title:focus {
+  outline: none;
+}
+
+.cs-card__title:focus-visible {
+  border-radius: 2px;
+}
+
+.cs-card__subtitle {
+  margin: 0 0 8px;
+  color: var(--cs-text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cs-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: -8px 0 0;
+  color: var(--cs-text-muted);
+  font-size: 13px;
+}
+
+.cs-card__expiry {
+  color: var(--cs-warn);
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-status {
+  flex: none;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: var(--cs-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.cs-status[data-status='pending'] {
+  color: var(--cs-warn);
+}
+
+.cs-status[data-status='approved'],
+.cs-status[data-status='done'] {
+  color: var(--cs-approve);
+}
+
+.cs-status[data-status='rejected'],
+.cs-status[data-status='failed'] {
+  color: var(--cs-reject);
+}
+
+.cs-action {
+  min-width: 0;
+}
+
+.cs-action__kind {
+  font-family: var(--cs-mono);
+  font-size: 13px;
+  color: var(--cs-text);
+}
+
+.cs-action__changes {
+  margin-top: 12px;
+}
+
+/* Arguments, context and outcome */
+
+.cs-args {
+  display: grid;
+  margin: 0;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+}
+
+.cs-args__row {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) 3fr;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 8px 12px;
+}
+
+.cs-args__row + .cs-args__row {
+  border-top: 1px solid var(--cs-border);
+}
+
+.cs-args__name {
+  color: var(--cs-text-muted);
+  font-family: var(--cs-mono);
+  font-size: 13px;
+}
+
+.cs-args__value {
+  min-width: 0;
+  margin: 0;
+}
+
+.cs-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-value--block {
+  margin: 0;
+  padding: 8px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--cs-surface-muted);
+  font-family: var(--cs-mono);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 480px) {
+  .cs-args__row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Inputs */
+
+.cs-input {
+  width: 100%;
+  min-height: var(--cs-control);
+  padding: 6px 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface);
+  color: var(--cs-text);
+  font: inherit;
+}
+
+.cs-input:focus-visible {
+  border-color: var(--cs-accent);
+}
+
+.cs-input[aria-invalid='true'] {
+  border-color: var(--cs-reject);
+}
+
+.cs-input--number {
+  max-width: 16em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-input--multiline {
+  display: block;
+  resize: vertical;
+}
+
+.cs-input--code {
+  font-family: var(--cs-mono);
+  font-size: 13px;
+}
+
+.cs-input:disabled {
+  opacity: 0.6;
+}
+
+.cs-checkbox {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--cs-accent);
+}
+
+.cs-field-error {
+  margin: 4px 0 0;
+  color: var(--cs-reject);
+  font-size: 13px;
+}
+
+.cs-hint {
+  margin: 0;
+  color: var(--cs-text-muted);
+  font-size: 13px;
+}
+
+/* Diff */
+
+.cs-diff__none {
+  margin: 0;
+  color: var(--cs-text-muted);
+}
+
+.cs-diff__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.cs-diff__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+
+.cs-diff__field {
+  color: var(--cs-text-muted);
+  font-family: var(--cs-mono);
+  font-size: 13px;
+}
+
+.cs-diff__values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.cs-diff__old,
+.cs-diff__new {
+  padding: 0 4px;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+}
+
+.cs-diff__old {
+  color: var(--cs-reject);
+  text-decoration: line-through;
+}
+
+.cs-diff__new {
+  color: var(--cs-approve);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* History */
+
+.cs-card__history > summary {
+  min-height: var(--cs-control);
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  border-radius: 6px;
+  color: var(--cs-accent);
+  cursor: pointer;
+}
+
+.cs-audit {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--cs-border);
+  list-style: none;
+}
+
+.cs-audit__head,
+.cs-audit__detail {
+  margin: 0;
+}
+
+.cs-audit__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.cs-audit__type {
+  font-weight: 500;
+}
+
+.cs-audit__by,
+.cs-audit__time,
+.cs-audit__detail {
+  color: var(--cs-text-muted);
+  font-size: 13px;
+}
+
+.cs-audit__time {
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-audit__changes {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cs-audit__changes > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.cs-audit__field {
+  font-family: var(--cs-mono);
+  font-size: 13px;
+}
+
+/* Decision */
+
+.cs-card__outcome {
+  margin: 0;
+}
+
+.cs-card__outcome time {
+  margin-left: 8px;
+  color: var(--cs-text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-reject {
+  display: grid;
+  gap: 8px;
+}
+
+.cs-reject__label {
+  font-weight: 500;
+}
+
+.cs-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cs-button {
+  min-height: var(--cs-control);
+  padding: 0 16px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface);
+  color: var(--cs-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cs-button--approve {
+  border-color: var(--cs-approve);
+  background: var(--cs-approve);
+  color: var(--cs-on-approve);
+}
+
+.cs-button--reject {
+  border-color: var(--cs-reject);
+  color: var(--cs-reject);
+}
+
+.cs-button--reject-confirm {
+  border-color: var(--cs-reject);
+  background: var(--cs-reject);
+  color: var(--cs-on-reject);
+}
+
+.cs-button:disabled,
+.cs-button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+  .cs-buttons > .cs-button {
+    flex: 1 1 100%;
+  }
+}

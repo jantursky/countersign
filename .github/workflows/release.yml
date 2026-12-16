@@ -1,0 +1,160 @@
+name: Release
+
+# Pushing a version tag, `1.0.0` or `v1.0.0`, checks that it matches both packages, runs every
+# check (the CI workflow), creates the GitHub release with the matching CHANGELOG section, then
+# publishes vue-countersign to npm and langgraph-countersign to PyPI, both with trusted publishing.
+# The publish jobs are independent: a failed publish still leaves the GitHub release, and a re-run
+# skips any registry that already has the version, so it can finish a partial release.
+on:
+  push:
+    tags: ['[0-9]*', 'v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, such as 1.0.0
+        required: true
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - name: Tag matches both package versions
+        run: |
+          version="${TAG#v}"
+          npm_version=$(node -p "require('./packages/vue/package.json').version")
+          python_version=$(python3 -c "import tomllib; print(tomllib.load(open('packages/python/pyproject.toml', 'rb'))['project']['version'])")
+          if [ "$version" != "$npm_version" ] || [ "$version" != "$python_version" ]; then
+            echo "Tag $TAG must match packages/vue ($npm_version) and packages/python ($python_version)" >&2
+            exit 1
+          fi
+
+  # Every check in CI, on the tagged commit.
+  checks:
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  github-release:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists"
+            exit 0
+          fi
+          awk -v v="${TAG#v}" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[.*\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "CHANGELOG.md has no section for ${TAG#v}" >&2
+            exit 1
+          fi
+          {
+            echo
+            echo "- [npm](https://www.npmjs.com/package/vue-countersign/v/${TAG#v})"
+            echo "- [PyPI](https://pypi.org/project/langgraph-countersign/${TAG#v}/)"
+          } >> notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md
+
+  npm:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      # npm trusted publishing and provenance use the workflow's OIDC token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5 or newer.
+      - run: npm install -g npm@11
+      - name: Skip a version that is already on npm
+        id: check
+        run: |
+          version="${TAG#v}"
+          if npm view "vue-countersign@$version" version > /dev/null 2>&1; then
+            echo "vue-countersign@$version is already published"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.publish == 'true'
+        run: bun install --frozen-lockfile
+      - name: Ship the root changelog with the package
+        if: steps.check.outputs.publish == 'true'
+        run: cp CHANGELOG.md packages/vue/CHANGELOG.md
+      - name: Build the library
+        if: steps.check.outputs.publish == 'true'
+        run: bun run build:lib
+      - name: Publish to npm
+        if: steps.check.outputs.publish == 'true'
+        working-directory: packages/vue
+        # The checks already ran in CI; prepublishOnly would repeat them.
+        run: npm publish --provenance --access public --ignore-scripts
+
+  pypi:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      # PyPI trusted publishing uses the workflow's OIDC token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Skip a version that is already on PyPI
+        id: check
+        run: |
+          version="${TAG#v}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/langgraph-countersign/$version/json")
+          case "$code" in
+            200) echo "langgraph-countersign $version is already published"; echo "publish=false" >> "$GITHUB_OUTPUT" ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "PyPI answered $code" >&2; exit 1 ;;
+          esac
+      - name: Ship the root changelog with the package
+        if: steps.check.outputs.publish == 'true'
+        run: cp CHANGELOG.md packages/python/CHANGELOG.md
+      - name: Build the distributions
+        if: steps.check.outputs.publish == 'true'
+        working-directory: packages/python
+        run: |
+          rm -rf dist
+          uv build
+      - name: Publish to PyPI
+        if: steps.check.outputs.publish == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: packages/python/dist/

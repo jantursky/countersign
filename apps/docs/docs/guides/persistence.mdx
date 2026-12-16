@@ -1,0 +1,120 @@
+---
+title: Persistence
+description: 'What countersign stores and where: approval stores, the LangGraph checkpointer, recover, sweep, leases, at-least-once execution and idempotency keys.'
+---
+
+A paused run is kept in two places:
+
+- **The checkpointer** holds the graph's state: messages, and the point where the run stopped. It is LangGraph's, and you choose it.
+- **The store** holds the approvals: what was proposed, the decision, who took it, the audit trail and the results of actions that ran. It is countersign's.
+
+Both have to survive a restart if paused runs should survive one. The store is the source of truth for decisions. A resume value sent to LangGraph is treated as a hint to look at the store again, so `Command(resume=...)` alone cannot approve anything.
+
+## Stores
+
+Pass a URL or a store instance to `Countersign`.
+
+| Store           | URL                              | Use it for                                                               |
+| --------------- | -------------------------------- | ------------------------------------------------------------------------ |
+| `MemoryStore`   | `memory://` (default)            | Tests and demos. Gone when the process exits.                            |
+| `SQLiteStore`   | `sqlite:///approvals.db`         | One machine, any number of processes.                                    |
+| `PostgresStore` | `postgresql://user:pass@host/db` | Several machines. Needs `pip install "langgraph-countersign[postgres]"`. |
+
+```python
+cs = Countersign("sqlite:///approvals.db")
+```
+
+`sqlite:///approvals.db` is relative to the working directory. An absolute path has four slashes: `sqlite:////var/lib/myapp/approvals.db`.
+
+The SQLite and Postgres stores create their tables on first use (`countersign_approvals`, plus a revision counter). Data is stored unencrypted.
+
+Every write is a compare-and-swap on the approval's `version`. When two reviewers decide at the same moment, one wins and the other gets `Conflict` (HTTP 409).
+
+### Your own store
+
+`Store` is a protocol with five methods: `insert`, `get`, `replace`, `list` and `revision`. See the [Python API reference](/reference/python#store). `replace` must be atomic, and all methods must be safe to call from several threads.
+
+## Checkpointer
+
+Any LangGraph checkpointer works. `InMemorySaver` loses paused runs on restart, so use it only together with tests or demos. For production use a persistent one, such as `SqliteSaver` from `langgraph-checkpoint-sqlite` or `PostgresSaver` from `langgraph-checkpoint-postgres`.
+
+## recover
+
+A decision can be recorded while no process is around to continue the run: the app was being deployed, or it crashed right after the reviewer clicked. Call `recover` once at startup.
+
+```python
+thread_ids = cs.recover(graph)         # sync
+thread_ids = await cs.arecover(graph)  # async
+```
+
+A thread that cannot be continued is logged and skipped, and the others still run. One common reason is a worker that was killed in the middle of an action: its lease has to run out before anyone else may take the approval over. If that matters to you, call `recover` again after the lease has passed.
+
+It looks at the threads that have decided approvals and
+
+- resumes those that are paused on an approval which is no longer pending,
+- continues those whose previous process died between steps,
+- leaves everything else alone, including runs that are still waiting for a person.
+
+It returns the ids of the threads it continued. It runs them in the calling thread, one after another, and an exception from a run propagates out of `recover`.
+
+`recover` cannot tell a thread that died from a thread that another live process is working on right now. Run it when no other process is executing the same threads.
+
+## sweep
+
+Only needed if you use `expires`. An approval past its deadline is marked `expired` as soon as anything reads it, and it can no longer be approved. But the run that waits for it stays paused until something resumes it. That is what `sweep` does.
+
+```python
+thread_ids = cs.sweep(graph)
+```
+
+Call it on a timer: a background task, cron, whatever you have. Once a minute is plenty for deadlines measured in hours. The [FastAPI guide](/guides/fastapi#startup-and-deadlines) has a complete lifespan.
+
+## Leases
+
+Before a worker runs an approved action it takes a lease on the approval. While the lease holds, a second worker that tries to execute the same approval gets `Busy` (a subclass of `Conflict`) and does not run anything.
+
+A lease lasts five minutes by default and is renewed after each completed action. It is released when the handler returns or raises. If the process is killed in the middle of an action, nobody releases it, and the approval can only be taken over after the lease has run out. Until then `execute`, `resume` and `recover` raise `Busy` for that approval.
+
+Keep the lease above the duration of your slowest action. Otherwise a second worker may start the action while the first one is still running it.
+
+```python
+from datetime import timedelta
+
+cs = Countersign("sqlite:///approvals.db", lease=timedelta(minutes=15))
+```
+
+## Status
+
+```text
+pending ──approve──▶ approved ──▶ executing ──▶ done
+   │                                  │
+   ├──reject───▶ rejected             └──Refused──▶ failed
+   └──deadline─▶ expired
+```
+
+With the explicit API, an approval whose handler raised an ordinary exception stays in `executing`, and calling `execute` again retries from the first action that has no recorded result. A guarded tool is different: if it raises, the approval ends as `failed`, the agent is told that the action may or may not have taken effect, and nothing retries it automatically.
+
+## At-least-once execution
+
+A guarded call runs once per thread, tool call id, tool and arguments. When LangGraph re-runs the node, the recorded result is returned and the function is not called again.
+
+There is one window no library can close. An action has two steps: do the side effect, then record that it was done. If the process dies between the two, the store says the action has not run, and the retry runs it again.
+
+So execution is at-least-once. For actions where a repeat would hurt, make them idempotent.
+
+## Idempotency keys
+
+Every handler passed to `cs.execute` receives a key as its second argument. It has the form `<approval id>:<action index>` and is the same on every retry of that action. Pass it on to the system that performs the side effect.
+
+```python
+def payout(args: dict, key: str) -> dict:
+    transfer = payments.create_transfer(amount=args["amount"], idempotency_key=key)
+    return {"transfer_id": transfer.id}
+
+
+cs.execute(approval_id, {"payout": payout})
+```
+
+Return values are recorded as JSON. Values that are not JSON serializable are stored as their `str()`.
+
+The key is passed to `execute` handlers only. Functions decorated with `@cs.guard` and tools guarded by the middleware are called with their own arguments and do not receive it. If a tool needs the key, use the [explicit API](/guides/guard-rules#explicit-propose-wait-execute), or derive an idempotency key from something in the arguments, such as the order id.

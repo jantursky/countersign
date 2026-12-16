@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jantursky/countersign/protocol/approval.schema.json",
+  "title": "Protocol",
+  "description": "HTTP contract between the langgraph-countersign router and the vue-countersign client.",
+  "$defs": {
+    "Status": {
+      "enum": ["pending", "approved", "rejected", "expired", "executing", "done", "failed"]
+    },
+    "Action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "args", "original_args", "editable", "schema"],
+      "properties": {
+        "kind": { "type": "string", "description": "Tool or handler name." },
+        "args": { "type": "object", "description": "Arguments that will run, including reviewer edits." },
+        "original_args": { "type": "object", "description": "Arguments as the agent proposed them." },
+        "editable": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Fields of args a reviewer may change."
+        },
+        "schema": {
+          "anyOf": [{ "type": "object" }, { "type": "null" }],
+          "description": "JSON Schema of args when the server knows it. Used to pick form inputs; the server validates."
+        }
+      }
+    },
+    "AuditEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "at", "by", "data"],
+      "properties": {
+        "type": {
+          "enum": [
+            "proposed",
+            "revised",
+            "approved",
+            "rejected",
+            "expired",
+            "execution_started",
+            "action_completed",
+            "done",
+            "failed"
+          ]
+        },
+        "at": { "type": "string", "format": "date-time" },
+        "by": { "type": ["string", "null"] },
+        "data": { "type": "object" }
+      }
+    },
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status",
+        "version",
+        "title",
+        "actions",
+        "context",
+        "thread_id",
+        "created_at",
+        "expires_at",
+        "decided_at",
+        "decided_by",
+        "reason",
+        "error",
+        "events"
+      ],
+      "properties": {
+        "id": { "type": "string" },
+        "status": { "$ref": "#/$defs/Status" },
+        "version": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string" },
+        "actions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Action" } },
+        "context": { "type": "object", "description": "Shown to the reviewer. Never executed." },
+        "thread_id": { "type": ["string", "null"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": ["string", "null"], "format": "date-time" },
+        "decided_at": { "type": ["string", "null"], "format": "date-time" },
+        "decided_by": { "type": ["string", "null"] },
+        "reason": { "type": ["string", "null"], "description": "Why it was rejected." },
+        "error": { "type": ["string", "null"], "description": "Why execution failed." },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/AuditEvent" } }
+      }
+    },
+    "ApprovalList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/Approval" } }
+      }
+    },
+    "ApproveRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1, "description": "Version of the approval the reviewer saw." },
+        "edits": {
+          "type": "object",
+          "description": "Changed fields, keyed by the zero-based action index as a string.",
+          "propertyNames": { "pattern": "^(0|[1-9][0-9]*)$" },
+          "additionalProperties": { "type": "object" }
+        }
+      }
+    },
+    "RejectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1 },
+        "reason": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["detail"],
+      "properties": { "detail": { "type": "string" } }
+    }
+  }
+}

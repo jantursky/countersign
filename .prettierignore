@@ -1,0 +1,13 @@
+dist/
+coverage/
+node_modules/
+bun.lock
+.blume/
+.blume-verify/
+apps/docs/docs/_generated/
+test-results/
+playwright-report/
+packages/python/
+apps/example/server/
+.venv/
+BRIEF.md

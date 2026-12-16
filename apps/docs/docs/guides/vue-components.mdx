@@ -1,0 +1,200 @@
+---
+title: Vue components
+description: 'Build the reviewer screen with vue-countersign: ApprovalQueue, ApprovalCard, ArgumentDiff, AuditTrail and the useApprovals composable.'
+---
+
+`vue-countersign` is the reviewer's side. It talks to the [FastAPI router](/guides/fastapi), or to any server that implements the [HTTP protocol](/reference/http). Vue 3.5 or newer.
+
+```bash
+npm install vue-countersign
+```
+
+Import the stylesheet once:
+
+```ts
+import 'vue-countersign/style.css'
+```
+
+## ApprovalQueue
+
+The whole screen in one component. It loads pending approvals, subscribes to live updates, and sends decisions.
+
+```vue
+<script setup lang="ts">
+import { ApprovalQueue } from 'vue-countersign'
+</script>
+
+<template>
+  <ApprovalQueue endpoint="/approvals" />
+</template>
+```
+
+Each request shows its title, every argument of every action, inputs for the editable fields, the deadline if there is one, and the history. Changed values are shown next to the original ones. Reject opens a reason field first.
+
+If someone else decided the same request, or it expired while the reviewer was reading, the queue says so and loads the current state. It never repeats a decision by itself.
+
+## Authentication
+
+`endpoint` alone sends plain `fetch` requests, which carry same-origin cookies. For a token or any other header, create a client and pass that instead.
+
+```vue
+<script setup lang="ts">
+import { ApprovalQueue, createApprovalsClient } from 'vue-countersign'
+
+import { auth } from './auth'
+
+const client = createApprovalsClient({
+  endpoint: '/approvals',
+  headers: async () => ({ Authorization: `Bearer ${await auth.token()}` }),
+})
+</script>
+
+<template>
+  <ApprovalQueue :client="client" />
+</template>
+```
+
+A function is called for every request, including each connection of the event stream, so tokens can rotate. The stream is read with `fetch`, because `EventSource` cannot send headers. It reconnects with backoff.
+
+`client` and `endpoint` are read once, when the component is created. Give the component a new `key` if you need to switch them.
+
+## Other statuses
+
+The queue lists `pending` by default. Pass `status` to show something else, for example a history view. Cards that are no longer pending are read-only and show who decided, the reason and any execution error.
+
+```vue
+<ApprovalQueue endpoint="/approvals" :status="['done', 'rejected', 'expired', 'failed']" />
+```
+
+## Events and slots
+
+```vue
+<ApprovalQueue
+  endpoint="/approvals"
+  @decided="(approval) => toast(`${approval.title}: ${approval.status}`)"
+  @error="(error) => report(error)"
+>
+  <template #empty>
+    <p>No refunds are waiting.</p>
+  </template>
+  <template #context="{ approval }">
+    <a :href="`/tickets/${approval.thread_id}`">Open the ticket</a>
+  </template>
+</ApprovalQueue>
+```
+
+`#context` replaces the default rendering of `approval.context` on every card. Without the slot, the context is shown as a list of keys and values.
+
+## Your own layout with useApprovals
+
+The composable gives you the data and the two decisions. `ApprovalCard` renders one approval and emits what the reviewer chose. It sends nothing itself.
+
+```vue
+<script setup lang="ts">
+import { ApprovalCard, useApprovals, type Approval, type Edits } from 'vue-countersign'
+
+const { approvals, error, approve, reject } = useApprovals({
+  endpoint: '/approvals',
+  status: ['pending'],
+  live: true,
+})
+
+async function onApprove(approval: Approval, edits: Edits) {
+  try {
+    await approve(approval, edits)
+  } catch (e) {
+    alert(e instanceof Error ? e.message : String(e))
+  }
+}
+
+async function onReject(approval: Approval, reason: string) {
+  try {
+    await reject(approval, reason)
+  } catch (e) {
+    alert(e instanceof Error ? e.message : String(e))
+  }
+}
+</script>
+
+<template>
+  <p v-if="error">{{ error.message }}</p>
+  <ApprovalCard
+    v-for="approval in approvals"
+    :key="approval.id"
+    :approval="approval"
+    @approve="(edits) => onApprove(approval, edits)"
+    @reject="(reason) => onReject(approval, reason)"
+  />
+</template>
+```
+
+`error` holds the reason the last load failed. A failed decision rejects the promise returned by `approve` or `reject`. After a 409 the composable has already reloaded that approval.
+
+## Audit trail and diff on their own
+
+```vue
+<script setup lang="ts">
+import { ArgumentDiff, AuditTrail, type Approval } from 'vue-countersign'
+
+defineProps<{ approval: Approval }>()
+</script>
+
+<template>
+  <ArgumentDiff
+    v-for="(action, index) in approval.actions"
+    :key="index"
+    :original="action.original_args"
+    :current="action.args"
+  />
+  <AuditTrail :events="approval.events" />
+</template>
+```
+
+## Text and language
+
+Every string comes from `Labels`. Pass the ones you want to change through `labels`, and a BCP 47 tag through `locale` for dates.
+
+```vue
+<ApprovalQueue
+  endpoint="/approvals"
+  locale="de-DE"
+  :labels="{ approve: 'Freigeben', reject: 'Ablehnen', empty: 'Nichts zu prüfen.' }"
+/>
+```
+
+The keys and their English defaults are in the [Vue API reference](/reference/vue#labels).
+
+## Styling
+
+The components are styled with CSS custom properties. Override them on `:root` or on a wrapper around the components, and give dark mode its own values.
+
+```css
+:root {
+  --cs-accent: #7c3aed;
+}
+
+:root.dark {
+  --cs-accent: #a78bfa;
+}
+```
+
+| Variable             | Light     | Dark      | Used for                      |
+| -------------------- | --------- | --------- | ----------------------------- |
+| `--cs-bg`            | `#f6f7f9` | `#0f1216` | page                          |
+| `--cs-surface`       | `#ffffff` | `#171c23` | cards, inputs                 |
+| `--cs-surface-muted` | `#eef0f3` | `#1f262f` | code, secondary rows          |
+| `--cs-border`        | `#dfe3e8` | `#2d3641` | borders                       |
+| `--cs-text`          | `#1b2430` | `#e7ebf0` | body text                     |
+| `--cs-text-muted`    | `#5b6675` | `#9aa6b5` | meta, labels                  |
+| `--cs-accent`        | `#2f6499` | `#6ea8dc` | links, focus ring             |
+| `--cs-approve`       | `#1d7a53` | `#3fb987` | approve button, added values  |
+| `--cs-on-approve`    | `#ffffff` | `#06170f` | text on the approve button    |
+| `--cs-reject`        | `#b3362c` | `#f0857c` | reject action, removed values |
+| `--cs-on-reject`     | `#ffffff` | `#220705` | text on the reject button     |
+| `--cs-warn`          | `#8a5a00` | `#e3b25a` | expiry, pending               |
+
+The dark values apply under an ancestor with class `dark` or with `data-theme="dark"`.
+
+## A request that changes while it is open
+
+If the agent revises a request while a reviewer has it on screen, the card hides Approve and Reject and says so. The reviewer has to open the new version before they can decide on it.

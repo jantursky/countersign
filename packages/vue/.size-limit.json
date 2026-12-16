@@ -1,0 +1,23 @@
+[
+  {
+    "name": "Everything (Vue excluded)",
+    "path": "dist/index.js",
+    "ignore": ["vue"],
+    "gzip": true,
+    "limit": "10 kB"
+  },
+  {
+    "name": "The client and composable alone",
+    "path": "dist/index.js",
+    "import": "{ createApprovalsClient, useApprovals }",
+    "ignore": ["vue"],
+    "gzip": true,
+    "limit": "2.5 kB"
+  },
+  {
+    "name": "Stylesheet",
+    "path": "dist/style.css",
+    "gzip": true,
+    "limit": "2.2 kB"
+  }
+]

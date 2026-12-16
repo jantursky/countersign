@@ -1,0 +1,32 @@
+version: 2
+updates:
+  - package-ecosystem: bun
+    directory: /
+    # Keeps peer ranges (vue ^3.5.0) from being raised to each new release.
+    versioning-strategy: increase-if-necessary
+    schedule:
+      interval: weekly
+    groups:
+      # The runtime and build dependencies of the Vue package.
+      vue-runtime:
+        dependency-type: production
+      dev-tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # typescript-eslint and vue-tsc don't support TypeScript 6 yet, so it stays on 5.9.
+      - dependency-name: typescript
+        versions: ['>=6.0.0']
+  - package-ecosystem: uv
+    directory: /packages/python
+    schedule:
+      interval: weekly
+    groups:
+      python-runtime:
+        dependency-type: production
+      python-dev:
+        dependency-type: development
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

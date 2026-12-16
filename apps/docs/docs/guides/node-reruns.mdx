@@ -1,0 +1,110 @@
+---
+title: How LangGraph re-runs nodes
+description: 'LangGraph resumes an interrupted run by running the node again from the top. What that does to tool calls, and why cs.fan_out exists.'
+---
+
+`interrupt()` does not freeze a function in the middle. When a run resumes, LangGraph starts the interrupted node again from its first line, and `interrupt()` returns this time instead of pausing.
+
+For a node that only reads things, that is invisible. For a `ToolNode` it matters.
+
+## The problem
+
+Say the model answers with three tool calls in one message:
+
+1. `send_email` to the customer, not guarded
+2. `refund` 180 EUR, guarded
+3. `refund` 90 EUR, guarded
+
+With a plain edge into a `ToolNode`, all three calls run inside one task:
+
+- First run: the email is sent. Both refunds pause.
+- The reviewer approves the first refund. The node runs again: **the email is sent again**, the first refund runs, the second pauses.
+- The reviewer approves the second refund. The node runs again: **the email is sent a third time**, the first refund returns its recorded result, the second refund runs.
+
+The guarded calls are safe, because countersign records them and returns the stored result on a re-run. It cannot do that for `send_email`, which it knows nothing about.
+
+## The fix
+
+`cs.fan_out("tools")` is a conditional edge that sends every tool call of the message to the `tools` node as a separate task. A task that finished is not run again when a sibling task resumes.
+
+```diff
+- builder.add_edge("agent", "tools")
++ builder.add_conditional_edges("agent", cs.fan_out("tools"), ["tools", END])
+```
+
+It reads the last message from the `messages` key. Pass `messages_key=` if your state uses another one. If the last message has no tool calls, it routes to `END`.
+
+## See it happen
+
+This script runs both graphs and counts the emails. It needs no API key.
+
+```python title="reruns.py"
+from langchain_core.messages import AIMessage
+from langchain_core.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode
+
+from langgraph_countersign import Countersign
+
+
+def run(fan_out: bool) -> None:
+    cs = Countersign()
+    emails, refunds = [], []
+
+    @tool
+    def send_email(to: str) -> str:
+        """Email a customer."""
+        emails.append(to)
+        return "sent"
+
+    @cs.guard()
+    def refund(amount: float) -> str:
+        """Refund money."""
+        refunds.append(amount)
+        return "refunded"
+
+    def agent(state: MessagesState):
+        calls = [
+            {"id": "a", "name": "send_email", "args": {"to": "kim@example.com"}},
+            {"id": "b", "name": "refund", "args": {"amount": 180}},
+            {"id": "c", "name": "refund", "args": {"amount": 90}},
+        ]
+        return {"messages": [AIMessage("", tool_calls=calls)]}
+
+    builder = StateGraph(MessagesState)
+    builder.add_node("agent", agent)
+    builder.add_node("tools", ToolNode([send_email, refund]))
+    builder.add_edge(START, "agent")
+    if fan_out:
+        builder.add_conditional_edges("agent", cs.fan_out("tools"), ["tools", END])
+    else:
+        builder.add_edge("agent", "tools")
+    builder.add_edge("tools", END)
+    graph = builder.compile(checkpointer=InMemorySaver())
+
+    graph.invoke({"messages": []}, {"configurable": {"thread_id": "demo"}})
+    # Approve one request at a time, like a reviewer would.
+    while pending := cs.list(["pending"]):
+        first = min(pending, key=lambda a: -a.actions[0].args["amount"])
+        cs.approve(first.id, version=first.version)
+        cs.resume(graph, "demo")
+
+    label = "fan_out " if fan_out else "ToolNode"
+    print(f"{label}  emails sent: {len(emails)}  refunds: {sorted(refunds)}")
+
+
+run(fan_out=False)
+run(fan_out=True)
+```
+
+```text title="Output"
+ToolNode  emails sent: 3  refunds: [90.0, 180.0]
+fan_out   emails sent: 1  refunds: [90.0, 180.0]
+```
+
+## What fan_out does not change
+
+- The task of the guarded call itself still re-runs on resume. That is harmless with `ToolNode`, because the pause happens before your function is called.
+- In a node of your own that calls `cs.wait`, everything above the `wait` runs again on resume. Keep side effects after it, or in another node. `cs.propose` is safe to repeat because it is idempotent per id.
+- Agents built with `create_agent` already run each tool call as its own task. You do not add `fan_out` there.

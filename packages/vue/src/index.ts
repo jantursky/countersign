@@ -1,0 +1,12 @@
+import './style.css'
+
+export { default as ApprovalCard } from './components/ApprovalCard.vue'
+export { default as ApprovalQueue } from './components/ApprovalQueue.vue'
+export { default as ArgumentDiff } from './components/ArgumentDiff.vue'
+export { default as AuditTrail } from './components/AuditTrail.vue'
+export { createApprovalsClient, CountersignRequestError } from './client'
+export { useApprovals } from './useApprovals'
+export type { ApprovalsClientOptions } from './client'
+export type { UseApprovals, UseApprovalsOptions } from './useApprovals'
+export type { Labels } from './labels'
+export type { Action, Approval, ApprovalsClient, AuditEvent, Edits, Status } from './types'

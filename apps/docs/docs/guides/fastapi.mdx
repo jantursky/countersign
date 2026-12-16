@@ -1,0 +1,156 @@
+---
+title: FastAPI
+description: 'Serve approvals over HTTP with cs.router: authentication, resuming the graph after a decision, live updates and webhooks.'
+---
+
+`cs.router()` returns an `APIRouter` that lists approvals, takes decisions and streams change notifications. It needs the `fastapi` extra.
+
+```bash
+pip install "langgraph-countersign[fastapi]"
+```
+
+## Mount it
+
+```python
+app.include_router(
+    cs.router(authorize=current_user, graph=graph),
+    prefix="/approvals",
+)
+```
+
+That adds:
+
+| Method and path                | What it does                                       |
+| ------------------------------ | -------------------------------------------------- |
+| `GET /approvals`               | List approvals, newest first                       |
+| `GET /approvals/events`        | Server-sent events: one `changed` event per change |
+| `GET /approvals/{id}`          | One approval                                       |
+| `POST /approvals/{id}/approve` | Approve, optionally with edits                     |
+| `POST /approvals/{id}/reject`  | Reject, optionally with a reason                   |
+
+Bodies and status codes are in the [HTTP protocol reference](/reference/http). No exception handlers are needed on the app.
+
+## authorize
+
+A FastAPI dependency that returns the reviewer's name as a non-empty string, or raises `HTTPException` to deny access. It protects every route, including the event stream. The name is stored as `decided_by` and in the audit trail. A client cannot set it.
+
+```python
+from typing import Annotated
+
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+bearer = HTTPBearer()
+
+
+def current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
+) -> str:
+    user = verify_token(credentials.credentials)  # your code
+    if user is None:
+        raise HTTPException(401, "invalid token")
+    if "approver" not in user.roles:
+        raise HTTPException(403, "not allowed to review approvals")
+    return user.email
+```
+
+There is no per-approval access control. Whoever `authorize` admits sees and decides everything in the store.
+
+## Resuming the run
+
+With `graph=` set to your compiled graph, the router resumes the approval's thread in a background task after each decision. The HTTP response does not wait for the run to finish. It works with async checkpointers and with sync-only ones such as `SqliteSaver`.
+
+If the resumed run raises, the error is logged to the `langgraph_countersign` logger. The decision stays recorded.
+
+Leave `graph` out if something else runs your agents, for example a task queue. Then resume the thread yourself after a decision:
+
+```python
+cs.resume(graph, thread_id)          # sync
+await cs.aresume(graph, thread_id)   # async
+```
+
+`resume` continues a thread past every approval that has been decided, and does nothing for ones that are still pending. It is safe to call more than once.
+
+## Startup and deadlines
+
+Two calls belong in the application's lifecycle: `cs.recover(graph)` once at startup, and `cs.sweep(graph)` on a timer if any guard uses `expires`.
+
+```python
+import asyncio
+import contextlib
+import logging
+from contextlib import asynccontextmanager
+
+
+async def sweep_forever():
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await asyncio.to_thread(cs.sweep, graph)
+        except Exception:
+            logging.exception("approval sweep failed")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    await asyncio.to_thread(cs.recover, graph)
+    task = asyncio.create_task(sweep_forever())
+    yield
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+
+
+app = FastAPI(lifespan=lifespan)
+```
+
+With an async checkpointer, use `await cs.arecover(graph)` for recovery. `sweep` has no async version and needs a checkpointer that supports sync calls.
+
+## Live updates
+
+`GET /events` polls the store for changes and sends `event: changed` when anything changed, plus a keep-alive comment about every 15 seconds. Because the signal comes from the store, a decision taken by another worker process is announced too.
+
+The poll interval is one second by default:
+
+```python
+cs.router(authorize=current_user, graph=graph, poll=2.0)
+```
+
+The response sets `X-Accel-Buffering: no`. If another proxy sits in front of the app, make sure it does not buffer `text/event-stream`.
+
+## Webhooks
+
+To notify Slack, a ticket system or anything else when a request is waiting, pass a webhook as `on_event`. This does not need FastAPI.
+
+```python
+import os
+
+from langgraph_countersign import Countersign, webhook
+
+cs = Countersign(
+    "sqlite:///approvals.db",
+    on_event=webhook(
+        "https://example.com/hooks/approvals",
+        secret=os.environ["WEBHOOK_SECRET"],
+        events=("proposed", "approved", "rejected"),
+    ),
+)
+```
+
+It POSTs `{"event": "...", "approval": {...}}`, with the approval in the same shape as the HTTP API. `events` defaults to `("proposed",)`.
+
+With `secret`, the request has a header `X-Countersign-Signature: sha256=<hex>`, the HMAC-SHA256 of the raw body. Verify it on the receiving side:
+
+```python
+import hashlib
+import hmac
+
+
+def is_valid(body: bytes, header: str, secret: str) -> bool:
+    expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header)
+```
+
+Delivery runs on a background thread and is best effort. A failure is logged, is not retried, and does not affect the approval.
+
+`on_event` can also be any callable that takes `(event: AuditEvent, approval: Approval)`. It is called synchronously, so keep it fast. An exception from it is logged and changes nothing about the approval.

@@ -1,0 +1,261 @@
+---
+title: Getting started
+description: 'Add human approvals to an existing LangGraph project: install, guard a tool, mount the FastAPI router and drop in the Vue approval queue.'
+sidebar:
+  order: 2
+---
+
+This takes about 15 minutes. You need a LangGraph graph with a `ToolNode`, Python 3.11 or newer, and a Vue 3 app for the reviewer screen. The last section has the whole backend in one file that runs without an API key, if you want to try it first.
+
+## 1. Install
+
+```bash
+pip install "langgraph-countersign[fastapi]" langgraph-checkpoint-sqlite uvicorn
+```
+
+The `fastapi` extra is for the HTTP router. `langgraph-checkpoint-sqlite` is one possible checkpointer. Keep yours if you already have one.
+
+## 2. Add a checkpointer and a thread_id
+
+A paused run has to be saved somewhere, so the graph needs a checkpointer and every run needs a `thread_id`. If your graph already has both, skip this step.
+
+```python
+import sqlite3
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+
+graph = builder.compile(
+    checkpointer=SqliteSaver(sqlite3.connect("checkpoints.db", check_same_thread=False))
+)
+
+graph.invoke(
+    {"messages": [("user", "Refund order 1042")]},
+    {"configurable": {"thread_id": "ticket-1042"}},
+)
+```
+
+## 3. Guard the tool
+
+Create one `Countersign` and replace `@tool` with `@cs.guard(...)` on the tool that needs approval. The result is still a LangChain tool: bind it to your model and pass it to `ToolNode` as before.
+
+```diff
+- from langchain_core.tools import tool
++ from langgraph_countersign import Countersign
++
++ cs = Countersign("sqlite:///approvals.db")
+
+- @tool
++ @cs.guard(
++     when=lambda args: args["amount"] > 50,
++     title="Refund {amount} EUR for order {order_id}",
++     editable=["amount"],
++ )
+  def refund(order_id: str, amount: float) -> str:
+      """Refund money for an order."""
+      return payments.refund(order_id, amount)
+```
+
+Refunds up to 50 run as before. Larger ones wait for a person, who may change `amount` and nothing else.
+
+## 4. Route tool calls with fan_out
+
+LangGraph re-runs a whole node when a run resumes. If one `ToolNode` task runs all calls of a message, an unguarded tool next to a guarded one would run again after the decision. `cs.fan_out` gives every tool call its own task.
+
+```diff
+- builder.add_conditional_edges("agent", tools_condition)
++ builder.add_conditional_edges("agent", cs.fan_out("tools"), ["tools", END])
+```
+
+`END` comes from `langgraph.graph`. Like `tools_condition`, the edge goes to `END` when the last message has no tool calls. [How LangGraph re-runs nodes](/guides/node-reruns) explains this in detail.
+
+## 5. Mount the router
+
+```python
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+
+def current_user() -> str:
+    # Replace with your authentication.
+    # Return the reviewer's name, or raise HTTPException to deny access.
+    return "dev"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    cs.recover(graph)  # continue runs that were decided while the app was down
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.include_router(cs.router(authorize=current_user, graph=graph), prefix="/approvals")
+```
+
+`authorize` is required. Because `graph` is passed, the router resumes the run in the background after each decision.
+
+:::warning
+The `current_user` above lets everyone in as `dev`. Anyone your dependency admits can see and decide every approval. Replace it before the app is reachable by anybody else. See [Security](/guides/security).
+:::
+
+## 6. Drop in the approval queue
+
+In your Vue app:
+
+```bash
+npm install vue-countersign
+```
+
+```vue
+<script setup lang="ts">
+import { ApprovalQueue } from 'vue-countersign'
+import 'vue-countersign/style.css'
+</script>
+
+<template>
+  <ApprovalQueue endpoint="/approvals" />
+</template>
+```
+
+In development, proxy `/approvals` to the Python server so both share an origin:
+
+```ts title="vite.config.ts"
+export default defineConfig({
+  plugins: [vue()],
+  server: {
+    proxy: { '/approvals': 'http://localhost:8000' },
+  },
+})
+```
+
+That is all of it. Start a run that wants to refund more than 50. The request appears in the queue without a reload. Change the amount, approve, and the run continues.
+
+## Try it without an API key
+
+This is the backend from the steps above in one file. A small function stands in for the model: it always asks to refund 180 EUR for order 1042.
+
+```python title="app.py"
+import sqlite3
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from langchain_core.messages import AIMessage
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode
+
+from langgraph_countersign import Countersign
+
+cs = Countersign("sqlite:///approvals.db")
+
+
+@cs.guard(
+    when=lambda args: args["amount"] > 50,
+    title="Refund {amount} EUR for order {order_id}",
+    editable=["amount"],
+)
+def refund(order_id: str, amount: float) -> str:
+    """Refund money for an order."""
+    print(f"refunding {amount:g} EUR for order {order_id}")
+    return f"Refunded {amount:g} EUR for order {order_id}."
+
+
+def agent(state: MessagesState):
+    # Stands in for your model: return {"messages": [model.invoke(state["messages"])]}
+    messages = state["messages"]
+    if messages[-1].type == "tool":
+        return {"messages": [AIMessage(f"Done. {messages[-1].content}")]}
+    call = {
+        "id": f"call_{len(messages)}",
+        "name": "refund",
+        "args": {"order_id": "1042", "amount": 180},
+    }
+    return {"messages": [AIMessage("", tool_calls=[call])]}
+
+
+builder = StateGraph(MessagesState)
+builder.add_node("agent", agent)
+builder.add_node("tools", ToolNode([refund]))
+builder.add_edge(START, "agent")
+builder.add_conditional_edges("agent", cs.fan_out("tools"), ["tools", END])
+builder.add_edge("tools", "agent")
+graph = builder.compile(
+    checkpointer=SqliteSaver(sqlite3.connect("checkpoints.db", check_same_thread=False))
+)
+
+
+def current_user() -> str:
+    return "dev"  # replace with your authentication
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    cs.recover(graph)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.include_router(cs.router(authorize=current_user, graph=graph), prefix="/approvals")
+
+
+@app.post("/threads/{thread_id}")
+def start(thread_id: str):
+    config = {"configurable": {"thread_id": thread_id}}
+    graph.invoke({"messages": [("user", "Refund order 1042")]}, config)
+    return messages(thread_id)
+
+
+@app.get("/threads/{thread_id}")
+def messages(thread_id: str):
+    state = graph.get_state({"configurable": {"thread_id": thread_id}})
+    return [f"{m.type}: {m.content}" for m in state.values.get("messages", [])]
+```
+
+<Steps>
+  <Step title="Start the server">
+    ```bash
+    uvicorn app:app
+    ```
+  </Step>
+  <Step title="Start a run">
+    ```bash
+    curl -X POST http://localhost:8000/threads/demo
+    ```
+
+    The answer has the user message and a tool call, and no result yet. The run is paused.
+
+  </Step>
+  <Step title="Read the pending approval">
+    ```bash
+    curl "http://localhost:8000/approvals?status=pending"
+    ```
+
+    Copy the `id` from the response. It starts with `apr_`.
+
+  </Step>
+  <Step title="Approve it with a lower amount">
+    ```bash
+    curl -X POST http://localhost:8000/approvals/APPROVAL_ID/approve \
+      -H "Content-Type: application/json" \
+      -d '{"version": 1, "edits": {"0": {"amount": 120}}}'
+    ```
+
+    The server prints `refunding 120 EUR for order 1042`.
+
+  </Step>
+  <Step title="Read the thread">
+    ```bash
+    curl http://localhost:8000/threads/demo
+    ```
+
+    ```json
+    [
+      "human: Refund order 1042",
+      "ai: ",
+      "tool: A human reviewer changed the arguments before approving: {\"amount\": 120.0}\nRefunded 120 EUR for order 1042.",
+      "ai: Done. A human reviewer changed the arguments before approving: {\"amount\": 120.0}\nRefunded 120 EUR for order 1042."
+    ]
+    ```
+
+  </Step>
+</Steps>

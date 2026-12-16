@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/jantursky/countersign/security/advisories/new
+    about: Report security problems privately here, not in a public issue.
+  - name: LangGraph
+    url: https://github.com/langchain-ai/langgraph/issues
+    about: If the problem is in LangGraph itself, it belongs upstream.

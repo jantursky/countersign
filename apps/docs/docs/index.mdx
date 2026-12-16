@@ -1,0 +1,65 @@
+---
+title: Introduction
+description: 'countersign pauses a LangGraph agent before a risky tool call until a person approves, edits or rejects it.'
+sidebar:
+  order: 1
+---
+
+An agent that can issue refunds will one day issue the wrong one. countersign puts a person between the model's decision and the tool that carries it out.
+
+You mark a tool as guarded. When the model calls it, the run pauses. A reviewer sees what will happen, changes the fields you allow, and approves or rejects. Only then does the tool run, with the approved arguments.
+
+```python
+@cs.guard(
+    when=lambda args: args["amount"] > 50,
+    title="Refund {amount} EUR for order {order_id}",
+    editable=["amount"],
+)
+def refund(order_id: str, amount: float) -> str:
+    """Refund money for an order."""
+    return payments.refund(order_id, amount)
+```
+
+The project has two packages, released together. The current version is {{version}}.
+
+- [`langgraph-countersign`](https://pypi.org/project/langgraph-countersign/) (Python 3.11+) guards the tools, stores the approvals and serves them over HTTP.
+- [`vue-countersign`](https://www.npmjs.com/package/vue-countersign) (Vue 3.5+) is the reviewer's side: a queue, an approval card, an argument diff and an audit trail.
+
+## Why
+
+LangGraph can pause a run with `interrupt()`. That is the pause. A production approval step needs more around it:
+
+- A record of what was proposed, who decided, when, and what they changed.
+- A decision that cannot be faked by whoever resumes the run. countersign reads the decision from its own store and ignores the resume value.
+- Server-side limits on what a reviewer may change, validated against the tool's signature.
+- A deadline, after which the call does not run.
+- Protection against running the same tool call twice when LangGraph re-runs a node.
+- An HTTP API and a screen for the person who decides.
+
+## How a call flows
+
+1. The model calls `refund(order_id="1042", amount=180)`.
+2. The guard evaluates `when`. If it returns `False`, the tool runs straight away.
+3. Otherwise it stores a pending approval and calls LangGraph's `interrupt()`. The checkpointer saves the run. No process has to stay alive.
+4. The reviewer opens the queue, changes `180` to `120` and approves.
+5. The router records the decision and resumes the thread.
+6. The tool runs with `amount=120`. The agent receives the result, plus a note that a reviewer changed `amount` to 120.
+
+If the reviewer rejects, the tool does not run. The agent receives an error result with the reviewer's reason and can respond to it.
+
+## Where to go next
+
+<CardGroup cols={2}>
+  <Card title="Getting started" href="/getting-started" icon="rocket">
+    Add approvals to an existing LangGraph project.
+  </Card>
+  <Card title="Guard rules" href="/guides/guard-rules" icon="shield">
+    When to ask, what to show, what may be edited, when it expires.
+  </Card>
+  <Card title="Persistence" href="/guides/persistence" icon="database">
+    Stores, restarts, leases and idempotency.
+  </Card>
+  <Card title="Comparison" href="/guides/comparison" icon="scale">
+    How this differs from LangChain's HumanInTheLoopMiddleware.
+  </Card>
+</CardGroup>

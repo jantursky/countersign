@@ -1,0 +1,93 @@
+{
+  "name": "vue-countersign",
+  "version": "1.0.0",
+  "description": "Embeddable Vue 3 components for human-in-the-loop approvals of LangGraph agent actions: queue, approval card, argument diff and audit trail.",
+  "license": "MIT",
+  "author": {
+    "name": "Jan Tursky",
+    "email": "jan.tursky@gmail.com",
+    "url": "https://jantursky.com"
+  },
+  "homepage": "https://github.com/jantursky/countersign#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jantursky/countersign.git",
+    "directory": "packages/vue"
+  },
+  "bugs": {
+    "url": "https://github.com/jantursky/countersign/issues"
+  },
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "keywords": [
+    "vue",
+    "vue3",
+    "langgraph",
+    "human-in-the-loop",
+    "approvals",
+    "ai-agents",
+    "fastapi"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vite build && size-limit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:pack": "node scripts/pack-test.js",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "lint:package": "publint --strict && attw --pack . --profile esm-only --exclude-entrypoints style.css",
+    "generate:types": "node scripts/generate-types.js",
+    "size": "size-limit",
+    "prepublishOnly": "bun run typecheck && bun run test && bun run test:browser && bun run build && bun run lint:package && bun run test:pack"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@microsoft/api-extractor": "^7.60.1",
+    "@size-limit/esbuild": "^14",
+    "@size-limit/file": "^14",
+    "@types/node": "^26",
+    "@vitejs/plugin-vue": "^6",
+    "@vitest/browser-playwright": "^5.1.0",
+    "@vitest/coverage-v8": "^5.1.0",
+    "@vue/test-utils": "^2",
+    "ajv": "^8",
+    "ajv-formats": "^3",
+    "happy-dom": "^21",
+    "json-schema-to-typescript": "^15",
+    "playwright": "^1.66.0",
+    "publint": "^0.3.25",
+    "size-limit": "^14",
+    "typescript": "~5.9.3",
+    "vite": "^8",
+    "vite-plugin-dts": "^5",
+    "vitest": "^5",
+    "vue": "^3.5.47",
+    "vue-tsc": "^3"
+  }
+}

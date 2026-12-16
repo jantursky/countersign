@@ -1,0 +1,51 @@
+{
+  "id": "apr_refund_1042",
+  "status": "pending",
+  "version": 1,
+  "title": "Refund 180 € for order 1042",
+  "actions": [
+    {
+      "kind": "refund",
+      "args": {
+        "order_id": "1042",
+        "amount": 180
+      },
+      "original_args": {
+        "order_id": "1042",
+        "amount": 180
+      },
+      "editable": ["amount"],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": ["order_id", "amount"]
+      }
+    }
+  ],
+  "context": {
+    "customer": "Nina Kovac",
+    "message": "The jacket arrived with a torn sleeve."
+  },
+  "thread_id": "ticket-1042",
+  "created_at": "2026-12-16T09:00:00Z",
+  "expires_at": "2026-12-17T09:00:00Z",
+  "decided_at": null,
+  "decided_by": null,
+  "reason": null,
+  "error": null,
+  "events": [
+    {
+      "type": "proposed",
+      "at": "2026-12-16T09:00:00Z",
+      "by": null,
+      "data": {}
+    }
+  ]
+}
