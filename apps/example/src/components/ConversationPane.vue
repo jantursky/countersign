@@ -61,7 +61,7 @@ const turns = computed(() =>
   margin: 0 0 16px;
   padding: 8px 12px;
   border: 1px solid var(--cs-reject);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--cs-surface);
 }
 
@@ -82,7 +82,7 @@ const turns = computed(() =>
 .turn__who {
   margin: 0;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .turn__who span {
@@ -100,7 +100,7 @@ const turns = computed(() =>
 .turn__text {
   padding: 12px 16px;
   border: 1px solid var(--cs-border);
-  border-radius: 10px;
+  border-radius: 4px;
 }
 
 .turn__text--customer {
@@ -109,7 +109,7 @@ const turns = computed(() =>
 
 .turn__text--reply {
   background: var(--cs-surface);
-  border-color: var(--cs-accent);
+  border-color: var(--cs-text);
 }
 
 .conversation__jump {
@@ -126,9 +126,10 @@ const turns = computed(() =>
     min-height: 44px;
     margin-top: 16px;
     padding: 8px 16px;
-    border: 1px solid var(--cs-accent);
-    border-radius: 6px;
-    background: var(--cs-surface);
+    border: 1px solid var(--cs-text);
+    border-radius: 4px;
+    background: var(--cs-text);
+    color: var(--cs-bg);
     font-weight: 500;
     text-align: center;
   }

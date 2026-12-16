@@ -40,7 +40,7 @@ const { theme, toggle } = useTheme()
   gap: 8px;
   margin: 0;
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.3;
 }
 
@@ -58,13 +58,18 @@ const { theme, toggle } = useTheme()
 button {
   min-height: 36px;
   padding: 0 16px;
-  border: 1px solid var(--cs-border);
-  border-radius: 6px;
-  background: var(--cs-surface);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--cs-surface-muted);
+  transition: border-color var(--demo-ease);
   color: var(--cs-text);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--cs-border);
 }
 
 button:disabled {

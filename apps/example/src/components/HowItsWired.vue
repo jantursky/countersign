@@ -51,7 +51,7 @@ pre {
   padding: 16px;
   overflow-x: auto;
   border: 1px solid var(--cs-border);
-  border-radius: 10px;
+  border-radius: 4px;
   background: var(--cs-surface-muted);
   font-size: 13px;
   line-height: 1.5;

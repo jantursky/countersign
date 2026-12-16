@@ -46,7 +46,7 @@ const decided: Status[] = ['approved', 'executing', 'done', 'rejected', 'failed'
   margin: 0;
   padding: 16px;
   border: 1px solid var(--cs-border);
-  border-radius: 10px;
+  border-radius: 4px;
   color: var(--cs-text-muted);
   font-size: 14px;
 }

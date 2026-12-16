@@ -39,7 +39,7 @@ const code = computed(() => {
   min-width: 0;
   padding: 12px;
   border: 1px solid var(--cs-border);
-  border-radius: 10px;
+  border-radius: 4px;
   background: var(--cs-surface);
 }
 
@@ -63,7 +63,7 @@ const code = computed(() => {
 
 .step__call {
   padding: 8px;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--cs-surface-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
